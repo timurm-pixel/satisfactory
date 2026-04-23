@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Production Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0c0f;
+    --bg2: #0f1216;
+    --bg3: #141820;
+    --surface: #1a1f28;
+    --surface2: #222933;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.12);
+    --text: #e8eaf0;
+    --muted: #6b7280;
+    --accent: #4ade80;
+    --accent2: #22d3ee;
+    --warn: #f59e0b;
+    --danger: #f87171;
+    --purple: #a78bfa;
+    --orange: #fb923c;
+    --glow: rgba(74, 222, 128, 0.15);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    overflow-x: hidden;
+  }
+
+  /* grid lines background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app { position: relative; z-index: 1; min-height: 100vh; }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 28px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(10,12,15,0.95);
+    backdrop-filter: blur(10px);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: -0.5px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-icon {
+    width: 28px; height: 28px;
+    border: 1.5px solid var(--accent);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    color: var(--accent);
+    box-shadow: 0 0 10px var(--glow);
+  }
+  .logo-text { color: var(--text); }
+  .logo-sub { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+
+  .header-stats {
+    display: flex;
+    gap: 24px;
+  }
+  .hstat {
+    text-align: center;
+  }
+  .hstat-val {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .hstat-lbl {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .live-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--accent);
+    background: rgba(74,222,128,0.1);
+    border: 1px solid rgba(74,222,128,0.2);
+    padding: 4px 10px;
+    border-radius: 20px;
+  }
+  .live-dot {
+    width: 6px; height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.5;transform:scale(0.8)} }
+
+  .btn-reset {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 5px 14px;
+    background: transparent;
+    border: 1px solid var(--border2);
+    color: var(--muted);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .btn-reset:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* CANVAS */
+  .canvas {
+    padding: 24px;
+    min-height: calc(100vh - 64px);
+    position: relative;
+  }
+
+  /* CARDS */
+  .card {
+    position: absolute;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: box-shadow .2s, border-color .2s;
+    user-select: none;
+  }
+  .card:hover { border-color: var(--border2); }
+  .card.dragging {
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6), 0 0 20px rgba(74,222,128,0.1);
+    border-color: rgba(74,222,128,0.3);
+    z-index: 999 !important;
+    cursor: grabbing;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    cursor: grab;
+    background: var(--bg3);
+  }
+  .card-header:active { cursor: grabbing; }
+
+  .card-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-icon {
+    width: 20px; height: 20px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 4px;
+    font-size: 11px;
+  }
+  .card-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text);
+  }
+  .card-badge {
+    font-size: 9px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-weight: 500;
+  }
+  .badge-green { background: rgba(74,222,128,0.15); color: var(--accent); border: 1px solid rgba(74,222,128,0.2); }
+  .badge-warn  { background: rgba(245,158,11,0.15); color: var(--warn);   border: 1px solid rgba(245,158,11,0.2); }
+  .badge-danger{ background: rgba(248,113,113,0.15);color: var(--danger); border: 1px solid rgba(248,113,113,0.2);}
+  .badge-blue  { background: rgba(34,211,238,0.15); color: var(--accent2);border: 1px solid rgba(34,211,238,0.2); }
+
+  .card-body { padding: 16px; }
+
+  /* drag handle indicator */
+  .drag-dots {
+    display: flex; flex-direction: column; gap: 2px;
+    padding: 2px;
+    opacity: .3;
+  }
+  .drag-dots span {
+    display: flex; gap: 2px;
+  }
+  .drag-dots i {
+    width: 2px; height: 2px;
+    background: var(--muted);
+    border-radius: 50%;
+    display: block;
+  }
+
+  /* === CARD: KPI Grid === */
+  .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpi-item {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .kpi-val {
+    font-family: 'Syne', sans-serif;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .kpi-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kpi-delta {
+    font-size: 10px;
+    margin-top: 3px;
+  }
+  .delta-up { color: var(--accent); }
+  .delta-down { color: var(--danger); }
+
+  /* === CARD: Chain Flow === */
+  .chain-flow { display: flex; flex-direction: column; gap: 6px; }
+  .chain-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--bg3);
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    transition: border-color .2s;
+    cursor: pointer;
+  }
+  .chain-item:hover { border-color: var(--border2); }
+  .chain-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .chain-name { font-size: 11px; flex: 1; }
+  .chain-rate { font-size: 11px; color: var(--accent); font-weight: 500; }
+  .chain-bar {
+    height: 2px;
+    background: var(--border);
+    border-radius: 1px;
+    margin-top: 3px;
+    overflow: hidden;
+  }
+  .chain-bar-fill {
+    height: 100%;
+    border-radius: 1px;
+    transition: width .8s cubic-bezier(.4,0,.2,1);
+  }
+
+  /* === CARD: Bottlenecks === */
+  .alert-list { display: flex; flex-direction: column; gap: 6px; }
+  .alert-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: rgba(248,113,113,0.05);
+    border: 1px solid rgba(248,113,113,0.15);
+    border-radius: 8px;
+  }
+  .alert-icon { font-size: 14px; flex-shrink: 0; }
+  .alert-text { flex: 1; font-size: 11px; line-height: 1.4; }
+  .alert-text strong { color: var(--danger); font-weight: 500; }
+  .alert-text span { color: var(--muted); }
+
+  /* === CARD: Output Targets === */
+  .targets { display: flex; flex-direction: column; gap: 8px; }
+  .target-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .target-head { display: flex; justify-content: space-between; align-items: center; }
+  .target-name { font-size: 11px; }
+  .target-nums { font-size: 11px; }
+  .target-cur { font-weight: 500; }
+  .target-max { color: var(--muted); }
+  .target-track {
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .target-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 1s cubic-bezier(.4,0,.2,1);
+  }
+
+  /* === CARD: Chart === */
+  .chart-wrap { position: relative; height: 180px; }
+
+  /* === CARD: Resource Map === */
+  .res-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .res-item {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 8px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .2s;
+  }
+  .res-item:hover { border-color: var(--border2); transform: translateY(-1px); }
+  .res-icon { font-size: 18px; margin-bottom: 4px; }
+  .res-name { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+  .res-val { font-size: 13px; font-weight: 700; }
+
+  /* === CARD: Log === */
+  .log-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+  .log-list::-webkit-scrollbar { width: 3px; }
+  .log-list::-webkit-scrollbar-track { background: transparent; }
+  .log-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+  .log-entry {
+    display: flex;
+    gap: 10px;
+    font-size: 10px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: var(--bg3);
+    animation: fadeIn .3s ease;
+  }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1;transform:translateY(0)} }
+  .log-time { color: var(--muted); flex-shrink: 0; font-size: 9px; }
+  .log-msg { color: var(--text); }
+  .log-info .log-msg { color: var(--accent2); }
+  .log-warn .log-msg { color: var(--warn); }
+  .log-err  .log-msg { color: var(--danger); }
+  .log-ok   .log-msg { color: var(--accent); }
+
+  /* === CARD: Factory Control === */
+  .factory-controls { display: flex; flex-direction: column; gap: 8px; }
+  .factory-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .factory-name { font-size: 11px; }
+  .factory-ctrl { display: flex; align-items: center; gap: 8px; }
+  .factory-rpm { font-size: 11px; color: var(--muted); min-width: 55px; text-align: right; }
+  .toggle {
+    width: 34px; height: 18px;
+    background: var(--border);
+    border-radius: 9px;
+    position: relative;
+    cursor: pointer;
+    transition: background .2s;
+    border: none;
+    outline: none;
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 14px; height: 14px;
+    background: white;
+    border-radius: 50%;
+    transition: transform .2s;
+  }
+  .toggle.on::after { transform: translateX(16px); }
+
+  /* resize handle */
+  .resize-handle {
+    position: absolute;
+    bottom: 0; right: 0;
+    width: 14px; height: 14px;
+    cursor: se-resize;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+  .card:hover .resize-handle { opacity: 1; }
+  .resize-handle::before, .resize-handle::after {
+    content: '';
+    position: absolute;
+    background: var(--border2);
+    border-radius: 1px;
+  }
+  .resize-handle::before { bottom: 4px; right: 2px; width: 8px; height: 1.5px; }
+  .resize-handle::after  { bottom: 2px; right: 4px; width: 1.5px; height: 8px; }
+
+  /* tooltip */
+  .tooltip {
+    position: fixed;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
+    color: var(--text);
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0;
+    transition: opacity .15s;
+    white-space: nowrap;
+  }
+  .tooltip.show { opacity: 1; }
+
+</style>
+</head>
+<body>
+<div class="app">
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">⬡</div>
+    <span class="logo-text">PRODCTRL</span>
+    <span class="logo-sub">/ factory dashboard</span>
+  </div>
+  <div class="header-stats">
+    <div class="hstat">
+      <div class="hstat-val" id="h-total">2 840</div>
+      <div class="hstat-lbl">ед/мин всего</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" style="color:var(--warn)" id="h-bottlenecks">3</div>
+      <div class="hstat-lbl">узких мест</div>
+    </div>
+    <div class="hstat">
+      <div class="hstat-val" id="h-eff">81%</div>
+      <div class="hstat-lbl">эффективность</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="live-badge"><div class="live-dot"></div>LIVE</div>
+    <button class="btn-reset" onclick="resetLayout()">↺ сброс</button>
+  </div>
+</header>
+
+<div class="canvas" id="canvas"></div>
+
+<div class="tooltip" id="tooltip"></div>
+
+</div>
+
+<script>
+// ============================================================
+// DATA
+// ============================================================
+const chains = [
+  { name: 'Нефтепереработка #1', rate: 320, max: 400, color: '#22d3ee',  dot: '#22d3ee' },
+  { name: 'Нефтепереработка #2', rate: 280, max: 400, color: '#a78bfa',  dot: '#a78bfa' },
+  { name: 'Сталь — балки',       rate: 480, max: 600, color: '#4ade80',  dot: '#4ade80' },
+  { name: 'Сталь — трубы',       rate: 360, max: 480, color: '#4ade80',  dot: '#4ade80' },
+  { name: 'Медь — провод',       rate: 240, max: 300, color: '#fb923c',  dot: '#fb923c' },
+  { name: 'Медь — листы',        rate: 200, max: 300, color: '#fb923c',  dot: '#fb923c' },
+  { name: 'Кварц — катоды',      rate: 450, max: 500, color: '#f59e0b',  dot: '#f59e0b' },
+  { name: 'Железная руда',       rate: 510, max: 960, color: '#6b7280',  dot: '#6b7280' },
+];
+
+const targets = [
+  { name: 'Армир. пром. балка', cur: 120, max: 150, color: '#4ade80' },
+  { name: 'Газобетон. блок',    cur: 125, max: 125, color: '#22d3ee' },
+  { name: 'Стальная труба',     cur: 90,  max: 90,  color: '#a78bfa' },
+  { name: 'Медный лист',        cur: 100, max: 200, color: '#fb923c' },
+  { name: 'Стартовый статор',   cur: 30,  max: 60,  color: '#f59e0b' },
+  { name: 'Электромагн. рег.',  cur: 20,  max: 20,  color: '#f87171' },
+];
+
+const resources = [
+  { icon: '🪨', name: 'Жел. руда',    val: '960/м', color: '#6b7280' },
+  { icon: '🛢️', name: 'Сырая нефть', val: '105/м', color: '#22d3ee' },
+  { icon: '🟤', name: 'Медь. руда',   val: '600/м', color: '#fb923c' },
+  { icon: '⚡', name: 'Известняк',    val: '200/м', color: '#a78bfa' },
+  { icon: '💧', name: 'Вода',          val: '100/м', color: '#4ade80' },
+  { icon: '⬛', name: 'Уголь',         val: '615/м', color: '#9ca3af' },
+  { icon: '🔷', name: 'Кварц',         val: '270/м', color: '#f59e0b' },
+  { icon: '💡', name: 'Энергия',       val: '2400кВ', color: '#f87171' },
+  { icon: '🏭', name: 'Заводов',       val: '48шт',  color: '#4ade80' },
+];
+
+const factories = [
+  { name: 'Плавильня ×14',         on: true,  rpm: '920/м' },
+  { name: 'Очист. завод ×4',       on: true,  rpm: '105/м' },
+  { name: 'Конструктор ×28',       on: true,  rpm: '1240/м' },
+  { name: 'Ассемблер ×9',          on: true,  rpm: '310/м' },
+  { name: 'Смеситель ×8',          on: false, rpm: '0/м' },
+];
+
+const alerts = [
+  { txt: '<strong>18 Стальных балок</strong> — <span>перегрузка очереди на выходе</span>' },
+  { txt: '<strong>10шт Медный слиток</strong> — <span>не хватает 200 ед/мин</span>' },
+  { txt: '<strong>8шт Катодный слиток</strong> — <span>кварц-руда ниже нормы</span>' },
+];
+
+// ============================================================
+// CARD DEFINITIONS
+// ============================================================
+const defaultCards = [
+  { id:'kpi',       x:24,  y:24,  w:320, h:200, zIndex:1 },
+  { id:'chains',    x:364, y:24,  w:320, h:340, zIndex:2 },
+  { id:'alerts',    x:704, y:24,  w:300, h:200, zIndex:3 },
+  { id:'targets',   x:24,  y:244, w:320, h:300, zIndex:4 },
+  { id:'chart',     x:704, y:244, w:420, h:270, zIndex:5 },
+  { id:'resources', x:364, y:384, w:560, h:220, zIndex:6 },
+  { id:'factories', x:24,  y:564, w:420, h:260, zIndex:7 },
+  { id:'log',       x:464, y:620, w:660, h:220, zIndex:8 },
+];
+
+let cards = JSON.parse(localStorage.getItem('prodctrl_layout') || 'null') || defaultCards.map(c=>({...c}));
+
+// ============================================================
+// RENDER
+// ============================================================
+function saveLayout() {
+  localStorage.setItem('prodctrl_layout', JSON.stringify(cards));
+}
+
+function resetLayout() {
+  cards = defaultCards.map(c=>({...c}));
+  saveLayout();
+  renderAll();
+}
+
+function getCanvas() { return document.getElementById('canvas'); }
+
+function renderAll() {
+  const canvas = getCanvas();
+  canvas.innerHTML = '';
+  cards.forEach(c => canvas.appendChild(makeCard(c)));
+  initCharts();
+}
+
+function makeCard(cfg) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.id = 'card-' + cfg.id;
+  el.style.cssText = `left:${cfg.x}px;top:${cfg.y}px;width:${cfg.w}px;z-index:${cfg.zIndex}`;
+
+  const content = cardContent(cfg.id, cfg.w);
+  el.innerHTML = content + `<div class="resize-handle" data-id="${cfg.id}"></div>`;
+
+  // drag
+  const header = el.querySelector('.card-header');
+  header.addEventListener('mousedown', e => startDrag(e, cfg.id, el));
+
+  // resize
+  const rh = el.querySelector('.resize-handle');
+  rh.addEventListener('mousedown', e => startResize(e, cfg.id, el));
+
+  return el;
+}
+
+function cardContent(id, w) {
+  switch(id) {
+    case 'kpi':       return kpiCard();
+    case 'chains':    return chainsCard();
+    case 'alerts':    return alertsCard();
+    case 'targets':   return targetsCard();
+    case 'chart':     return chartCard();
+    case 'resources': return resourcesCard();
+    case 'factories': return factoriesCard();
+    case 'log':       return logCard();
+  }
+  return '';
+}
+
+function header(title, icon, badge, badgeCls='badge-green') {
+  return `<div class="card-header">
+    <div class="card-title-row">
+      <div class="card-icon">${icon}</div>
+      <span class="card-title">${title}</span>
+      ${badge ? `<span class="card-badge ${badgeCls}">${badge}</span>` : ''}
+    </div>
+    <div class="drag-dots"><span><i></i><i></i></span><span><i></i><i></i></span><span><i></i><i></i></span></div>
+  </div>`;
+}
+
+// ─── KPI ───
+function kpiCard() {
+  return header('Ключевые метрики', '📊', 'OK') + `
+  <div class="card-body">
+    <div class="kpi-grid">
+      <div class="kpi-item">
+        <div class="kpi-val" style="color:var(--accent)">2840</div>
+        <div class="kpi-lbl">ед/мин выход</div>
+        <div class="kpi-delta delta-up">▲ +4.2%</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-val" style="color:var(--accent2)">48</div>
+        <div class="kpi-lbl">заводов онлайн</div>
+        <div class="kpi-delta delta-up">▲ все активны</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-val" style="color:var(--warn)">81%</div>
+        <div class="kpi-lbl">эффективность</div>
+        <div class="kpi-delta delta-down">▼ −2.1% узк.</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-val" style="color:var(--purple)">2.4к</div>
+        <div class="kpi-lbl">кВт/ч</div>
+        <div class="kpi-delta delta-up">▲ в норме</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ─── CHAINS ───
+function chainsCard() {
+  const items = chains.map(c => {
+    const pct = Math.round(c.rate / c.max * 100);
+    return `<div class="chain-item">
+      <div class="chain-dot" style="background:${c.dot}"></div>
+      <div style="flex:1">
+        <div style="display:flex;justify-content:space-between">
+          <span class="chain-name">${c.name}</span>
+          <span class="chain-rate">${c.rate}/м</span>
+        </div>
+        <div class="chain-bar">
+          <div class="chain-bar-fill" style="width:${pct}%;background:${c.color}"></div>
+        </div>
+      </div>
+      <span style="font-size:9px;color:var(--muted);min-width:28px;text-align:right">${pct}%</span>
+    </div>`;
+  }).join('');
+  return header('Производственные цепочки', '⛓', '8 активных', 'badge-blue') + `
+  <div class="card-body"><div class="chain-flow">${items}</div></div>`;
+}
+
+// ─── ALERTS ───
+function alertsCard() {
+  const items = alerts.map(a =>
+    `<div class="alert-item"><div class="alert-icon">⚠</div><div class="alert-text">${a.txt}</div></div>`
+  ).join('');
+  return header('Узкие места', '🔴', '3 проблемы', 'badge-danger') + `
+  <div class="card-body"><div class="alert-list">${items}</div></div>`;
+}
+
+// ─── TARGETS ───
+function targetsCard() {
+  const items = targets.map(t => {
+    const pct = Math.round(t.cur / t.max * 100);
+    const cls = pct >= 100 ? 'var(--accent)' : pct >= 60 ? 'var(--warn)' : 'var(--danger)';
+    return `<div class="target-row">
+      <div class="target-head">
+        <span class="target-name">${t.name}</span>
+        <span class="target-nums">
+          <span class="target-cur" style="color:${t.color}">${t.cur}</span>
+          <span class="target-max"> / ${t.max} /м</span>
+        </span>
+      </div>
+      <div class="target-track">
+        <div class="target-fill" style="width:${pct}%;background:${t.color}"></div>
+      </div>
+    </div>`;
+  }).join('');
+  return header('Цели выпуска', '🎯', '6 продуктов', 'badge-green') + `
+  <div class="card-body"><div class="targets">${items}</div></div>`;
+}
+
+// ─── CHART ───
+function chartCard() {
+  return header('Производительность (30 мин)', '📈', 'реальное время', 'badge-blue') + `
+  <div class="card-body">
+    <div class="chart-wrap"><canvas id="perf-chart"></canvas></div>
+  </div>`;
+}
+
+// ─── RESOURCES ───
+function resourcesCard() {
+  const items = resources.map(r =>
+    `<div class="res-item">
+      <div class="res-icon">${r.icon}</div>
+      <div class="res-name">${r.name}</div>
+      <div class="res-val" style="color:${r.color}">${r.val}</div>
+    </div>`
+  ).join('');
+  return header('Ресурсы', '🗄', '9 источников', 'badge-green') + `
+  <div class="card-body"><div class="res-grid">${items}</div></div>`;
+}
+
+// ─── FACTORIES ───
+function factoriesCard() {
+  const items = factories.map((f,i) =>
+    `<div class="factory-row">
+      <span class="factory-name">${f.name}</span>
+      <div class="factory-ctrl">
+        <span class="factory-rpm" id="rpm-${i}">${f.rpm}</span>
+        <button class="toggle ${f.on ? 'on' : ''}" onclick="toggleFactory(${i}, this)" title="включить/выключить"></button>
+      </div>
+    </div>`
+  ).join('');
+  return header('Управление заводами', '🏭', 'контроль', 'badge-blue') + `
+  <div class="card-body"><div class="factory-controls">${items}</div></div>`;
+}
+
+// ─── LOG ───
+const logMessages = [
+  ['ok',   'Смеситель×8 вернулся в работу — балки в норме'],
+  ['info', 'Конструктор #4 переведён в режим перегрузки x1.5'],
+  ['warn', 'Буфер медного слитка достиг 80% заполнения'],
+  ['ok',   'Нефтепереработка #1: −125% бонус активирован'],
+  ['info', 'Ассемблер×3 запущен на армир. балки'],
+  ['err',  'Катодный слиток: дефицит 200 кварц-руды/мин'],
+  ['warn', 'Стальная балка: очередь переполнена (×18)'],
+  ['ok',   'Плавильня×5 вышла на плановую мощность'],
+];
+function logCard() {
+  const items = logMessages.map((m,i) =>
+    `<div class="log-entry log-${m[0]}" style="animation-delay:${i*0.05}s">
+      <span class="log-time">${String(14-i).padStart(2,'0')}:${String(Math.floor(Math.random()*60)).padStart(2,'0')}</span>
+      <span class="log-msg">${m[1]}</span>
+    </div>`
+  ).join('');
+  return header('Системный журнал', '📋', 'live', 'badge-green') + `
+  <div class="card-body"><div class="log-list" id="log-list">${items}</div></div>`;
+}
+
+// ============================================================
+// CHARTS
+// ============================================================
+function initCharts() {
+  const ctx = document.getElementById('perf-chart');
+  if (!ctx) return;
+  const labels = Array.from({length:30}, (_,i) => i === 29 ? 'сейчас' : `-${29-i}м`);
+  const gen = (base, variance) => labels.map(() => base + (Math.random()-0.5)*variance*2);
+
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label:'Сталь', data: gen(480,40), borderColor:'#4ade80', tension:.4, pointRadius:0, borderWidth:1.5, fill:false },
+        { label:'Нефть', data: gen(300,30), borderColor:'#22d3ee', tension:.4, pointRadius:0, borderWidth:1.5, fill:false },
+        { label:'Медь',  data: gen(220,25), borderColor:'#fb923c', tension:.4, pointRadius:0, borderWidth:1.5, fill:false },
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 800 },
+      plugins: {
+        legend: { labels: { color:'#6b7280', font:{ family:'JetBrains Mono', size:10 }, boxWidth:12, boxHeight:1 } }
+      },
+      scales: {
+        x: { ticks: { color:'#4b5563', font:{size:9}, maxTicksLimit:6 }, grid:{ color:'rgba(255,255,255,0.04)' } },
+        y: { ticks: { color:'#4b5563', font:{size:9} }, grid:{ color:'rgba(255,255,255,0.04)' } }
+      }
+    }
+  });
+}
+
+// ============================================================
+// DRAG
+// ============================================================
+let dragging = null;
+let dragOffset = { x: 0, y: 0 };
+
+function startDrag(e, id, el) {
+  if (e.target.closest('.resize-handle')) return;
+  e.preventDefault();
+  const cfg = cards.find(c => c.id === id);
+  dragging = { id, el, cfg };
+  dragOffset.x = e.clientX - cfg.x;
+  dragOffset.y = e.clientY - cfg.y;
+  cfg.zIndex = maxZ() + 1;
+  el.style.zIndex = cfg.zIndex;
+  el.classList.add('dragging');
+  document.addEventListener('mousemove', onDrag);
+  document.addEventListener('mouseup', endDrag);
+}
+
+function onDrag(e) {
+  if (!dragging) return;
+  const canvas = getCanvas();
+  const cr = canvas.getBoundingClientRect();
+  const x = Math.max(0, e.clientX - dragOffset.x);
+  const y = Math.max(0, e.clientY - dragOffset.y - cr.top);
+  dragging.cfg.x = x;
+  dragging.cfg.y = y;
+  dragging.el.style.left = x + 'px';
+  dragging.el.style.top  = y + 'px';
+}
+
+function endDrag() {
+  if (!dragging) return;
+  dragging.el.classList.remove('dragging');
+  dragging = null;
+  saveLayout();
+  document.removeEventListener('mousemove', onDrag);
+  document.removeEventListener('mouseup', endDrag);
+}
+
+// ============================================================
+// RESIZE
+// ============================================================
+let resizing = null;
+let resizeStart = {};
+
+function startResize(e, id, el) {
+  e.preventDefault();
+  e.stopPropagation();
+  const cfg = cards.find(c => c.id === id);
+  resizing = { id, el, cfg };
+  resizeStart = { x: e.clientX, y: e.clientY, w: cfg.w, h: el.offsetHeight };
+  document.addEventListener('mousemove', onResize);
+  document.addEventListener('mouseup', endResize);
+}
+
+function onResize(e) {
+  if (!resizing) return;
+  const dw = e.clientX - resizeStart.x;
+  const dh = e.clientY - resizeStart.y;
+  const nw = Math.max(200, resizeStart.w + dw);
+  const nh = Math.max(100, resizeStart.h + dh);
+  resizing.cfg.w = nw;
+  resizing.el.style.width = nw + 'px';
+}
+
+function endResize() {
+  if (!resizing) return;
+  resizing = null;
+  saveLayout();
+  document.removeEventListener('mousemove', onResize);
+  document.removeEventListener('mouseup', endResize);
+}
+
+function maxZ() { return Math.max(...cards.map(c => c.zIndex)); }
+
+// ============================================================
+// FACTORY TOGGLE
+// ============================================================
+function toggleFactory(i, btn) {
+  factories[i].on = !factories[i].on;
+  btn.classList.toggle('on', factories[i].on);
+  const rpm = document.getElementById('rpm-' + i);
+  if (rpm) rpm.textContent = factories[i].on ? factories[i].rpm : '0/м';
+  addLog(factories[i].on ? 'ok' : 'warn',
+    `${factories[i].name} ${factories[i].on ? '→ запущен' : '→ остановлен'}`);
+}
+
+// ============================================================
+// LIVE LOG
+// ============================================================
+const liveLogs = [
+  ['ok',   'Плановый выпуск за смену выполнен'],
+  ['info', 'Загрузка балансировщика: 81%'],
+  ['warn', 'Очередь сборщика #3 заполнена на 90%'],
+  ['ok',   'Новая партия медного слитка поступила'],
+  ['err',  'Задержка конвейера в секторе B-7'],
+  ['info', 'Автобалансировка перераспределила потоки'],
+];
+let logIdx = 0;
+function addLog(type, msg) {
+  const list = document.getElementById('log-list');
+  if (!list) return;
+  const now = new Date();
+  const time = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  const el = document.createElement('div');
+  el.className = `log-entry log-${type}`;
+  el.innerHTML = `<span class="log-time">${time}</span><span class="log-msg">${msg}</span>`;
+  list.insertBefore(el, list.firstChild);
+  if (list.children.length > 20) list.removeChild(list.lastChild);
+}
+setInterval(() => {
+  const m = liveLogs[logIdx % liveLogs.length];
+  addLog(m[0], m[1]);
+  logIdx++;
+  // jitter chart header stat
+  const heff = document.getElementById('h-eff');
+  if (heff) heff.textContent = (79 + Math.floor(Math.random()*5)) + '%';
+}, 4000);
+
+// ============================================================
+// INIT
+// ============================================================
+renderAll();
+
+// animate bars after render
+setTimeout(() => {
+  document.querySelectorAll('.chain-bar-fill, .target-fill').forEach(el => {
+    const w = el.style.width;
+    el.style.width = '0';
+    requestAnimationFrame(() => { el.style.width = w; });
+  });
+}, 50);
+</script>
+</body>
+</html>
